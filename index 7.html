@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Слепые зоны — расставь камеры видеонаблюдения</title>
+<script src="/sdk.js"></script>
+<style>
+  :root{
+    --bg:#14181f; --panel:#1c222c; --panel2:#232a36; --line:#313a48;
+    --text:#f2f6fc; --dim:#b8c2d2; --amber:#f0b429;
+    --narrow:#b48cff; --standard:#4aa3ff; --wide:#3ddc84;
+    --ok:#3ddc84; --bad:#ff5a5a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:var(--bg); color:var(--text); font-family:"PT Sans",Arial,sans-serif; font-size:16px;}
+  body{display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:10px;}
+  header{width:100%; max-width:1020px; text-align:center; padding:4px 0 2px;}
+  header h1{font-size:25px; letter-spacing:.5px;}
+  header .sub{color:var(--dim); font-size:14px; margin-top:2px;}
+  .lvtab{flex:1 1 auto; min-width:80px; padding:9px 6px; border:1px solid var(--line); border-radius:10px;
+    background:var(--panel); color:var(--text); font-size:15px; cursor:pointer; text-align:center; transition:.15s;}
+  .lvtab.on{background:var(--panel2); border-color:var(--amber); box-shadow:0 0 0 1px var(--amber) inset;}
+  .tabs{display:flex; gap:6px; width:100%; max-width:1020px; margin:8px 0; flex-wrap:wrap; justify-content:center;}
+  main{width:100%; max-width:1020px; display:flex; gap:12px; align-items:flex-start; justify-content:center; flex-wrap:nowrap;}
+  .panel{width:218px; flex:0 0 218px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:10px;}
+  .panel h3{font-size:13px; color:var(--dim); text-transform:uppercase; letter-spacing:.8px;}
+  .btn{padding:10px 8px; border:1px solid var(--line); border-radius:9px; background:var(--panel2); color:var(--text);
+    font-size:15px; cursor:pointer; transition:.15s; text-align:center;}
+  .btn:hover{border-color:var(--amber);}
+  .btn:disabled{opacity:.45; cursor:not-allowed;}
+  .btn.primary{background:#2c4a2f; border-color:var(--ok);}
+  .btn.danger{background:#4a2323; border-color:var(--bad);}
+  .typebtn{display:flex; align-items:center; gap:8px; width:100%; padding:8px; border:1px solid var(--line);
+    border-radius:9px; background:var(--panel2); color:var(--text); cursor:pointer; text-align:left; font-size:14px; transition:.15s;}
+  .typebtn.sel{border-color:var(--amber); box-shadow:0 0 0 1px var(--amber) inset;}
+  .typebtn:disabled{opacity:.4; cursor:not-allowed;}
+  .typebtn .nm{font-weight:bold; display:block;}
+  .typebtn .sp{color:var(--dim); font-size:12px; display:block;}
+  .typebtn .cnt{margin-left:auto; font-size:14px; color:var(--amber);}
+  .compass{display:grid; grid-template-columns:repeat(3,34px); grid-template-rows:repeat(3,34px); gap:4px; justify-content:center;}
+  .compass button{border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text);
+    cursor:pointer; font-size:15px; transition:.15s;}
+  .compass button.sel{border-color:var(--amber); background:#3a3220;}
+  canvas#board{background:#10141b; border:1px solid var(--line); border-radius:10px; max-width:100%; touch-action:manipulation;}
+  .boardwrap{flex:1 1 auto; display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0;}
+  .bar{width:100%; max-width:560px; height:16px; background:var(--panel2); border:1px solid var(--line); border-radius:9px; overflow:hidden;}
+  .barfill{height:100%; background:linear-gradient(90deg,#2f8f5b,#3ddc84); width:0%; transition:width .3s;}
+  .stats{display:flex; gap:14px; font-size:15px; align-items:center;}
+  .stats b{color:var(--amber);}
+  .legend{font-size:12.5px; color:var(--dim); display:flex; flex-wrap:wrap; gap:4px 12px; justify-content:center;}
+  #msg{min-height:22px; text-align:center; font-size:15px; max-width:560px; width:100%;}
+  #msg.ok{color:var(--ok);} #msg.warn{color:var(--amber);} #msg.bad{color:var(--bad);}
+  .overlay{position:fixed; inset:0; background:rgba(10,13,18,.82); display:flex; align-items:center; justify-content:center; z-index:30;}
+  .overlay.hidden{display:none;}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:26px 30px; max-width:420px; text-align:center; display:flex; flex-direction:column; gap:12px;}
+  .card h2{font-size:24px;}
+  .card p{color:var(--dim); font-size:15px; line-height:1.45;}
+  .chips{display:flex; flex-wrap:wrap; gap:6px; justify-content:center;}
+  .chip{padding:3px 10px; border:1px solid var(--line); border-radius:20px; font-size:13px; color:var(--text);}
+  @media (max-width:900px){
+    main{flex-wrap:wrap;}
+    .panel{width:100%; flex:1 1 100%; order:2;}
+    .panel.right{order:3;}
+    .boardwrap{order:1; width:100%;}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Слепые зоны</h1>
+  <div class="sub" id="subTitle">Расставьте камеры так, чтобы вор не добрался до новогоднего подарка</div>
+</header>
+<div class="tabs" id="tabs"></div>
+<main>
+  <div class="panel left">
+    <h3 id="hCams">Камеры</h3>
+    <div id="types" style="display:flex; flex-direction:column; gap:6px;"></div>
+    <h3 id="hDir">Направление новой камеры</h3>
+    <div class="compass" id="compass"></div>
+    <button class="btn" id="bRemove">🗑 Убрать камеру</button>
+  </div>
+  <div class="boardwrap">
+    <div class="bar"><div class="barfill" id="barfill"></div></div>
+    <div class="stats"><span id="pct">0%</span><span id="statMid"> покрытие · норма </span><b id="norm">—</b></div>
+    <canvas id="board"></canvas>
+    <div id="msg"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="panel right">
+    <h3 id="hCtrl">Управление</h3>
+    <button class="btn primary" id="bNight">🛡 Пройти тест безопасности</button>
+    <button class="btn" id="bHint">💡 Решение</button>
+    <button class="btn" id="bClear">♻ Очистить поле</button>
+    <div class="legend" id="gstatus" style="font-size:14px;"></div>
+  </div>
+</main>
+
+<div class="overlay hidden" id="intro"><div class="card">
+  <h2 id="inName">Уровень</h2>
+  <p id="inNote"></p>
+  <div class="chips" id="inInv"></div>
+  <button class="btn primary" id="inGo">Начать смену</button>
+</div></div>
+
+<div class="overlay hidden" id="winov"><div class="card">
+  <h2 id="wTitle">🎉 С Новым годом!</h2>
+  <p id="wText"></p>
+  <button class="btn primary" id="wGo">Следующий уровень</button>
+</div></div>
+
+<div class="overlay hidden" id="loseov"><div class="card">
+  <h2 id="lTitle">😢 Подарок украден!</h2>
+  <p id="lText">Нарушитель прошёл по слепым зонам до подарка. Переставьте камеры и попробуйте ещё раз.</p>
+  <button class="btn danger" id="lGo">Пройти уровень снова</button>
+</div></div>
+
+<script>
+
+/* ================= Yandex SDK + i18n ================= */
+let ysdk=null, sdkPlayer=null, sdkBooted=false;
+let LANG = (typeof navigator!=='undefined' && navigator.language && navigator.language.toLowerCase().indexOf('ru')===0) ? 'ru' : 'en';
+
+const RU={
+sub:'Расставьте камеры так, чтобы вор не добрался до новогоднего подарка',
+cams:'Камеры', dir:'Направление новой камеры', ctrl:'Управление',
+remove:'🗑 Убрать камеру', removeMode:'✔ Режим удаления',
+night:'🛡 Пройти тест безопасности', hint:'💡 Решение', clear:'♻ Очистить поле',
+startShift:'Начать смену', next:'Следующий уровень', replay:'Играть снова',
+winTitle:'🎉 С Новым годом!', lTitle:'😢 Подарок украден!',
+loseText:'Нарушитель прошёл по слепым зонам до подарка. Переставьте камеры и попробуйте ещё раз.',
+lvl:'Уровень',
+lv0:'Гараж', lv1:'Офис', lv2:'Склад', lv3:'Банк', lv4:'Завод',
+n0:'Небольшой гараж: 7 клеток в ширину, 10 в глубину, ворота снизу. Машина стоит по центру и перекрывает обзор. Две стандартные камеры — расставьте так, чтобы вор из ворот не добрался до подарка.',
+n1:'Офис: четыре окна наверху и входная дверь слева. Через окна вор тоже может войти. Перегородки из столов делят кабинеты.',
+n2:'Склад: ворота по центру сверху и дверь в дальнем углу. Стеллажи перекрывают обзор вдоль проходов — узкие камеры с большой дальностью здесь незаменимы.',
+n3:'Банк: хранилище с сейфом справа внизу, окна на стене со входом. Столы касс перекрывают обзор, как стеллажи.',
+n4:'Завод: две двери слева, станки режут конусы обзора и непрерывно штампуют коробки. Комбинируйте типы камер.',
+stdName:'Стандартная', stdSpec:'90° · дальность 6',
+narrowName:'Узкая', narrowSpec:'60° · дальность 7',
+wideName:'Широкая', wideSpec:'110° · дальность 5',
+dir0:'▲ вверх', dir1:'↗ вверх-вправо', dir2:'▶ вправо', dir3:'↘ вниз-вправо',
+dir4:'▼ вниз', dir5:'↙ вниз-влево', dir6:'◀ влево', dir7:'↖ вверх-влево',
+legStd:'■ стандарт 90°', legNar:'■ узкая 60°', legWide:'■ широкая 110°',
+legOk:'□ под наблюдением', legBad:'□ слепая зона',
+covLbl:' покрытие · норма ',
+g_gift:'🎁 Подарок: ', g_thief:'Вор: ', g_blocked:'путь перекрыт', g_pass:'есть проход', g_under:'под камерой', g_blind:'в слепой зоне',
+cnW:'окно', cnD:'дверь', cnG:'ворота', cnT:'стол', cnM:'станок', cnR:'стеллаж', cnS:'сейф', cnC:'машина', cnWall:'стена',
+m_play:'Расставьте камеры: закройте норму покрытия и перекройте вору путь к подарку',
+m_removed:'Камера убрана',
+m_blocked:'Здесь нельзя ставить камеры: ',
+m_noType:'Камер типа «{n}» не осталось — выберите другой тип или уберите одну',
+m_rotated:'Камера повёрнута: ',
+m_nohint:'Решение недоступно',
+m_hintLeft:'Подсказка: вариант решения — осталось {s} с',
+m_hintHidden:'Подсказка скрыта — попробуйте собрать решение сами',
+m_noentry:'На этом уровне нет входов для нарушителя',
+m_test:'Тест безопасности: нарушитель пробирается к подарку…',
+m_caught:'🚨 Тревога! Нарушитель попал в поле зрения камеры и задержан',
+m_caughtNorm:'Вор задержан, но покрытие ниже нормы — добавьте камеры',
+m_reached:'Нарушитель дошёл до подарка незамеченным',
+winText:'Уровень «{name}» пройден: покрытие {cov}% при норме {norm}%, использовано камер {used} из {total}. Подарок Деда Мороза в безопасности!',
+m_adNotWatched:'Реклама не досмотрена — решение недоступно'
+};
+const EN={
+sub:'Place the cameras so the thief never reaches the New Year gift',
+cams:'Cameras', dir:'Direction for the new camera', ctrl:'Controls',
+remove:'🗑 Remove camera', removeMode:'✔ Remove mode',
+night:'🛡 Run the security test', hint:'💡 Solution', clear:'♻ Clear the board',
+startShift:'Start the shift', next:'Next level', replay:'Play again',
+winTitle:'🎉 Happy New Year!', lTitle:'😢 The gift is stolen!',
+loseText:'The intruder slipped through the blind spots to the gift. Rearrange the cameras and try again.',
+lvl:'Level',
+lv0:'Garage', lv1:'Office', lv2:'Warehouse', lv3:'Bank', lv4:'Factory',
+n0:'A small garage: 7 cells wide, 10 deep, gates at the bottom. A car stands in the middle and blocks the view. Two standard cameras — place them so the thief entering through the gates never reaches the gift.',
+n1:'Office: four windows on the top wall and a front door on the left. The thief can enter through the windows too. Desk partitions divide the rooms.',
+n2:'Warehouse: gates at the top center and a door in the far corner. Shelving blocks the view along the aisles — narrow long-range cameras are essential here.',
+n3:'Bank: a vault with a safe on the lower right, windows on the entrance wall. Cash-desk desks block the view just like shelving.',
+n4:'Factory: two doors on the left, machines cut through the view cones and keep stamping boxes. Combine camera types.',
+stdName:'Standard', stdSpec:'90° · range 6',
+narrowName:'Narrow', narrowSpec:'60° · range 7',
+wideName:'Wide', wideSpec:'110° · range 5',
+dir0:'▲ up', dir1:'↗ up-right', dir2:'▶ right', dir3:'↘ down-right',
+dir4:'▼ down', dir5:'↙ down-left', dir6:'◀ left', dir7:'↖ up-left',
+legStd:'■ standard 90°', legNar:'■ narrow 60°', legWide:'■ wide 110°',
+legOk:'□ under surveillance', legBad:'□ blind spot',
+covLbl:' coverage · target ',
+g_gift:'🎁 Gift: ', g_thief:'Thief: ', g_blocked:'path blocked', g_pass:'a way through', g_under:'under camera', g_blind:'in a blind spot',
+cnW:'window', cnD:'door', cnG:'gates', cnT:'desk', cnM:'machine', cnR:'shelving', cnS:'safe', cnC:'car', cnWall:'wall',
+m_play:'Place the cameras: meet the coverage target and cut off the thief\u2019s path to the gift',
+m_removed:'Camera removed',
+m_blocked:'You cannot place a camera here: ',
+m_noType:'No more "{n}" cameras left — choose another type or remove one',
+m_rotated:'Camera rotated: ',
+m_nohint:'Solution unavailable',
+m_hintLeft:'Hint: one way to solve — {s} s left',
+m_hintHidden:'Hint hidden — now try to build the solution yourself',
+m_noentry:'No intruder entrances on this level',
+m_test:'Security test: the intruder sneaks toward the gift…',
+m_caught:'🚨 Alarm! The intruder was caught on camera and detained',
+m_caughtNorm:'The thief was caught, but coverage is below the target — add cameras',
+m_reached:'The intruder reached the gift unnoticed',
+winText:'Level "{name}" completed: coverage {cov}% against a target of {norm}%, cameras used {used} of {total}. Grandfather Frost\u2019s gift is safe!',
+m_adNotWatched:'Ad not watched — solution unavailable'
+};
+
+function T(k){ const d=(LANG==='ru'?RU:EN); return d[k]!==undefined?d[k]:(RU[k]!==undefined?RU[k]:k); }
+function fmt(s,o){ return String(s).replace(/\{(\w+)\}/g,(m,n)=>(o&&o[n]!==undefined)?o[n]:''); }
+
+/* ---- SDK init, ads, saves ---- */
+function setLang(l){ LANG=(l==='ru')?'ru':'en'; document.documentElement.lang=LANG; if(sdkBooted) rebuildLang(); }
+function rebuildLang(){
+  $('subTitle').textContent=T('sub'); $('hCams').textContent=T('cams');
+  $('hDir').textContent=T('dir'); $('hCtrl').textContent=T('ctrl');
+  $('statMid').textContent=T('covLbl');
+  bootTexts(); legend(); buildTabs(); buildTypes(); buildCompass(); recompute();
+  if(!$('intro').classList.contains('hidden')) showIntro();
+}
+function bootTexts(){
+  $('bRemove').textContent = tool==='remove' ? T('removeMode') : T('remove');
+  $('bNight').textContent=T('night'); $('bHint').textContent=T('hint'); $('bClear').textContent=T('clear');
+  $('inGo').textContent=T('startShift'); $('lGo').textContent=T('replay');
+  $('wTitle').textContent=T('winTitle'); $('lTitle').textContent=T('lTitle'); $('lText').textContent=T('loseText');
+  if(!$('winov').classList.contains('hidden')) $('wGo').textContent=T('next');
+}
+function initYSDK(){
+  return new Promise(res=>{
+    let done=false; const fin=()=>{ if(!done){ done=true; res(); } };
+    const t=setTimeout(fin,1200);
+    if(typeof YaGames!=='undefined'){
+      YaGames.init().then(s=>{
+        ysdk=s;
+        try{
+          const l=(s.environment&&s.environment.i18n&&s.environment.i18n.lang)||(s.lang)||LANG;
+          setLang(l);
+        }catch(e){}
+        try{ s.getPlayer({scopes:false}).then(p=>{ sdkPlayer=p; clearTimeout(t); fin(); }).catch(()=>{ clearTimeout(t); fin(); }); }
+        catch(e){ clearTimeout(t); fin(); }
+      }).catch(()=>{ clearTimeout(t); fin(); });
+    } else fin();
+  });
+}
+function loadProgress(){
+  let saved=null;
+  try{ saved=parseInt(localStorage.getItem('sz_level'),10); if(isNaN(saved)) saved=null; }catch(e){}
+  if(ysdk&&sdkPlayer){
+    try{ sdkPlayer.getData(['level']).then(d=>{
+      if(d && typeof d.level==='number' && d.level>=0 && d.level<LEVELS.length && d.level!==li) switchLevel(d.level);
+    }).catch(()=>{}); }catch(e){}
+  } else if(saved!==null && saved>=0 && saved<LEVELS.length && saved!==li) switchLevel(saved);
+}
+function saveProgress(){
+  try{ localStorage.setItem('sz_level', String(li)); }catch(e){}
+  if(ysdk&&sdkPlayer){ try{ sdkPlayer.setData({level:li}); }catch(e){} }
+}
+function showInterstitial(cb){
+  if(ysdk && ysdk.adv && ysdk.adv.showFullscreenAdv){
+    try{ ysdk.adv.showFullscreenAdv({callbacks:{onClose:()=>cb&&cb(), onError:()=>cb&&cb()}}); return; }catch(e){}
+  }
+  cb&&cb();
+}
+function showRewarded(cb){
+  if(ysdk && ysdk.adv && ysdk.adv.showRewardedVideo){
+    try{ ysdk.adv.showRewardedVideo({callbacks:{onRewarded:()=>cb(true), onClose:()=>cb(false), onError:()=>cb(false)}}); return; }catch(e){}
+  }
+  cb(true); /* локальный режим: решение без рекламы */
+}
+const LEVELS = [{"nameKey": "lv0", "grid": ["#########", "#.......#", "#.......#", "#..CCC..#", "#..CCC..#", "#..CCC..#", "#..CCC..#", "#..CCC..#", "#.......#", "#.......#", "#.......#", "###GGG###"], "gift": [7, 1], "inv": {"std": 2, "narrow": 0, "wide": 0}, "norm": 62, "solution": [{"r": 10, "c": 1, "d": 1, "t": "std"}, {"r": 1, "c": 7, "d": 5, "t": "std"}], "achieved": 94.5}, {"nameKey": "lv1", "grid": ["###########", "#.W.W.W.W.#", "#.........#", "#..T...T..#", "D.........#", "#.........#", "#..T...T..#", "#.........#", "###########"], "gift": [4, 5], "inv": {"std": 2, "narrow": 2, "wide": 2}, "norm": 80, "solution": [{"r": 7, "c": 6, "d": 7, "t": "narrow"}, {"r": 1, "c": 9, "d": 5, "t": "narrow"}, {"r": 7, "c": 1, "d": 1, "t": "std"}, {"r": 1, "c": 3, "d": 4, "t": "wide"}], "achieved": 100.0}, {"nameKey": "lv2", "grid": ["#####GG####", "#..R...R..#", "#..R...R..#", "#..R...R..#", "#..R...R..#", "#.........#", "#.........#", "#.........#", "#.........#", "##########D"], "gift": [7, 2], "inv": {"std": 4, "narrow": 2, "wide": 1}, "norm": 76, "solution": [{"r": 8, "c": 9, "d": 7, "t": "narrow"}, {"r": 8, "c": 6, "d": 7, "t": "narrow"}, {"r": 1, "c": 2, "d": 5, "t": "wide"}, {"r": 6, "c": 5, "d": 7, "t": "std"}, {"r": 5, "c": 6, "d": 2, "t": "std"}], "achieved": 100.0}, {"nameKey": "lv3", "grid": ["###########", "#.........#", "D.........#", "#.........#", "#.........#", "#..T...T###", "W..T...T#S#", "W.......D.#", "W.......#.#", "###########"], "gift": [7, 9], "inv": {"std": 5, "narrow": 1, "wide": 1}, "norm": 78, "solution": [{"r": 1, "c": 1, "d": 3, "t": "narrow"}, {"r": 2, "c": 5, "d": 3, "t": "std"}, {"r": 7, "c": 9, "d": 5, "t": "std"}, {"r": 8, "c": 5, "d": 6, "t": "wide"}, {"r": 2, "c": 6, "d": 6, "t": "std"}], "achieved": 100.0}, {"nameKey": "lv4", "grid": ["############", "#..........#", "D....M..M..#", "#..........#", "#..........#", "D..M...M...#", "#..........#", "#..........#", "############"], "gift": [7, 10], "inv": {"std": 2, "narrow": 4, "wide": 2}, "norm": 80, "solution": [{"r": 7, "c": 10, "d": 7, "t": "narrow"}, {"r": 1, "c": 1, "d": 3, "t": "narrow"}, {"r": 2, "c": 3, "d": 5, "t": "std"}], "achieved": 100.0}];
+
+const TYPES={
+  std:{name:T('stdName'), ang:90, range:6, color:'#4aa3ff', spec:T('stdSpec'), dome:true},
+  narrow:{name:T('narrowName'), ang:60, range:7, color:'#b48cff', spec:T('narrowSpec'), dome:false},
+  wide:{name:T('wideName'), ang:110, range:5, color:'#3ddc84', spec:T('wideSpec'), dome:true}
+};
+const TYPEORDER=['std','narrow','wide'];
+const DIRS8=[[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]];
+const DIRNAME=[T('dir0'),T('dir1'),T('dir2'),T('dir3'),T('dir4'),T('dir5'),T('dir6'),T('dir7')];
+const BLOCK=new Set(['#','C','T','M','R','S']);
+const WALK=new Set(['.','D','G','W']);
+
+let li=0, CELL=44, placed=[], selType='std', facing=4, tool='place';
+let covered=new Set(), coneCache=new Map();
+let hintActive=false, hintBackup=null, hintTimer=null, hintLeft=0;
+let phase='intro', santa={t:0,path:null,i:0}, thief={active:false,path:null,i:0,timer:null};
+let wonShown=false, lostShown=false;
+let giftCell=null;
+
+const cv=document.getElementById('board'), ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+
+function level(){ return LEVELS[li]; }
+function grid(){ return level().grid; }
+function W(){ return grid()[0].length; }
+function H(){ return grid().length; }
+function targets(){ const g=grid(), a=[]; for(let y=0;y<H();y++) for(let x=0;x<W();x++) if(WALK.has(g[y][x])) a.push([x,y]); return a; }
+function remaining(t){ const used=placed.filter(c=>c.t===t).length; return (level().inv[t]||0)-used; }
+
+function entries(){
+  const g=grid(), a=[];
+  for(let y=0;y<H();y++) for(let x=0;x<W();x++){
+    const ch=g[y][x];
+    if(ch==='G' || ((ch==='D'||ch==='W') && (x===0||x===W()-1||y===0||y===H()-1))) a.push([x,y]);
+  }
+  return a;
+}
+function cellInCone(cx,cy,d,t,tx,ty){
+  const typ=TYPES[t], g=grid();
+  const dx=tx-cx, dy=ty-cy;
+  const dist=Math.hypot(dx,dy);
+  if(dist>typ.range+0.45) return false;
+  if(dist<0.35) return true;
+  const fx=DIRS8[d][0], fy=DIRS8[d][1];
+  if((dx*fx+dy*fy)/dist < Math.cos(typ.ang*Math.PI/360)-1e-9) return false;
+  const steps=Math.floor(dist*4)+6;
+  for(let i=1;i<steps;i++){
+    const f=i/steps, sx=cx+0.5+dx*f, sy=cy+0.5+dy*f;
+    const gx=Math.floor(sx), gy=Math.floor(sy);
+    if((gx===cx&&gy===cy)||(gx===tx&&gy===ty)) continue;
+    if(BLOCK.has(g[gy][gx])) return false;
+  }
+  return true;
+}
+function coneOf(x,y,d,t){
+  const k=li+':'+x+','+y+','+d+','+t;
+  if(coneCache.has(k)) return coneCache.get(k);
+  const s=new Set();
+  for(const [tx,ty] of targets()) if(cellInCone(x,y,d,t,tx,ty)) s.add(tx+','+ty);
+  coneCache.set(k,s); return s;
+}
+function recompute(){
+  covered=new Set();
+  for(const c of placed) for(const p of coneOf(c.x,c.y,c.d,c.t)) covered.add(p);
+  updateHUD();
+}
+function coveragePct(){ const T=targets().length; return T? Math.round(100*covered.size/T):0; }
+function normOk(){ return coveragePct()>=level().norm; }
+
+/* thief path: shortest from any entry to gift over walkable cells */
+function walkPath(){
+  const g=grid(), ents=entries();
+  if(!ents.length||!giftCell) return null;
+  const dist=new Map(), par=new Map(), q=[];
+  for(const e of ents){ dist.set(e.join(','),0); q.push(e); }
+  const gk=giftCell[0]+','+giftCell[1];
+  let found=null;
+  while(q.length&&!found){
+    const [x,y]=q.shift(), d=dist.get(x+','+y);
+    if(x===giftCell[0]&&y===giftCell[1]){ found=d; break; }
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=x+dx, ny=y+dy;
+      if(nx<0||ny<0||nx>=W()||ny>=H()) continue;
+      const k=nx+','+ny;
+      if(dist.has(k)||!WALK.has(g[ny][nx])) continue;
+      dist.set(k,d+1); par.set(k,x+','+y); q.push([nx,ny]);
+    }
+  }
+  if(!dist.has(gk)) return null;
+  const path=[]; let cur=gk;
+  while(cur){ path.unshift(cur.split(',').map(Number)); cur=par.get(cur); }
+  return path;
+}
+function thiefBlocked(){
+  return stealthPath()===null;
+}
+
+/* ---------- UI ---------- */
+function buildTabs(){
+  const el=$('tabs'); el.innerHTML='';
+  LEVELS.forEach((lv,i)=>{
+    const b=document.createElement('button');
+    b.className='lvtab'+(i===li?' on':'');
+    b.textContent=(i+1)+'. '+T(lv.nameKey);
+    b.onclick=()=>switchLevel(i);
+    el.appendChild(b);
+  });
+}
+function camIcon(t){
+  const col=TYPES[t].color;
+  if(TYPES[t].dome){
+    return '<svg width="34" height="26" viewBox="0 0 34 26">'+
+      '<rect x="4" y="2" width="2.4" height="5" fill="#8b93a5"/>'+
+      '<path d="M3 15 a14 14 0 0 1 28 0 z" fill="'+col+'"/>'+
+      '<path d="M3 15 a14 5 0 0 0 28 0 z" fill="'+col+'" opacity=".55"/>'+
+      '<circle cx="17" cy="13.5" r="3.6" fill="#12161d"/>'+
+      '<circle cx="17" cy="13.5" r="1.6" fill="#aee3ff"/></svg>';
+  }
+  return '<svg width="34" height="26" viewBox="0 0 34 26">'+
+    '<rect x="3" y="6" width="20" height="8" rx="3" fill="'+col+'"/>'+
+    '<rect x="21" y="7" width="7" height="6" rx="1.5" fill="#12161d"/>'+
+    '<circle cx="28" cy="10" r="2" fill="#aee3ff"/>'+
+    '<path d="M7 14 l3 6 M17 14 l3 6" stroke="#8b93a5" stroke-width="2" stroke-linecap="round"/>'+
+    '<rect x="12" y="3" width="10" height="4" rx="2" fill="'+col+'" opacity=".7"/></svg>';
+}
+function buildTypes(){
+  const el=$('types'); el.innerHTML='';
+  TYPEORDER.forEach(t=>{
+    const b=document.createElement('button');
+    b.className='typebtn'+(t===selType&&tool==='place'?' sel':'');
+    b.id='tb_'+t;
+    b.innerHTML=camIcon(t)+'<span><span class="nm">'+TYPES[t].name+'</span><span class="sp">'+TYPES[t].spec+'</span></span><span class="cnt" id="cnt_'+t+'"></span>';
+    b.onclick=()=>{ selType=t; tool='place'; buildTypes(); };
+    el.appendChild(b);
+  });
+  TYPEORDER.forEach(t=>{ $('cnt_'+t).textContent='×'+remaining(t); $('tb_'+t).disabled=remaining(t)<=0; });
+}
+function buildCompass(){
+  const el=$('compass'); el.innerHTML='';
+  const cells=[[null,0,null],[7,-1,1],[6,-2,2],[null,4,null],[-1,3,5]];
+  const map={'0':0,'1':1,'2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'-1':null,'-2':null};
+  cells.forEach((row,ri)=>row.forEach((v,ci)=>{
+    const btn=document.createElement('button');
+    if(v===null||v===undefined){ btn.style.visibility='hidden'; }
+    else{
+      btn.textContent={'0':'↑','1':'↗','2':'▶','3':'↘','4':'▼','5':'↙','6':'◀','7':'↖'}[v];
+      btn.id='cmp_'+v;
+      if(v===facing) btn.classList.add('sel');
+      btn.onclick=()=>{ facing=v; buildCompass(); };
+    }
+    el.appendChild(btn);
+  }));
+}
+function legend(){
+  $('legend').innerHTML =
+    '<span><b style="color:#4aa3ff">'+T('legStd')+'</b></span>'+
+    '<span><b style="color:#b48cff">'+T('legNar')+'</b></span>'+
+    '<span><b style="color:#3ddc84">'+T('legWide')+'</b></span>'+
+    '<span><b style="color:#3ddc84">'+T('legOk')+'</b></span>'+
+    '<span><b style="color:#ff5a5a">'+T('legBad')+'</b></span>';
+}
+function updateHUD(){
+  const p=coveragePct();
+  $('pct').textContent=p+'%';
+  $('norm').textContent=level().norm+'%';
+  $('barfill').style.width=Math.min(100,p)+'%';
+  $('gstatus').innerHTML = giftCell? T('g_gift')+pctGift()+'<br>'+T('g_thief')+ (thiefBlockedNow()? '<b style="color:var(--ok)">'+T('g_blocked')+'</b>':'<b style="color:var(--bad)">'+T('g_pass')+'</b>') : '';
+}
+function pctGift(){ return covered.has(giftCell.join(','))?T('g_under'):T('g_blind'); }
+function thiefBlockedNow(){ return thiefBlocked(); }
+function msg(text,cls){ const m=$('msg'); m.textContent=text||''; m.className=cls||''; }
+
+/* ---------- canvas ---------- */
+function fitCanvas(){
+  const w=W()*CELL, h=H()*CELL;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=w*dpr; cv.height=h*dpr;
+  cv.style.aspectRatio=w+' / '+h;
+  cv.style.width=Math.min(w, 560)+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+function cellRect(x,y,inset){ const i=inset||0; return [x*CELL+i, y*CELL+i, CELL-2*i, CELL-2*i]; }
+function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function carBox(){
+  const g=grid();
+  let x0=99,y0=99,x1=-1,y1=-1;
+  for(let y=0;y<H();y++) for(let x=0;x<W();x++) if(g[y][x]==='C'){ x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }
+  return x1<0? null:{x:x0,y:y0,w:(x1-x0+1)*CELL,h:(y1-y0+1)*CELL};
+}
+function drawCar(){
+  const b=carBox(); if(!b) return;
+  const x=b.x*CELL, y=b.y*CELL, w=b.w, h=b.h;
+  ctx.fillStyle='#5c6470'; roundRect(x+3,y+4,w-6,h-8,12); ctx.fill();
+  ctx.fillStyle='#8f2f2f'; roundRect(x+9,y+10,w-18,h-20,9); ctx.fill();
+  ctx.fillStyle='#9fd8ef'; roundRect(x+11,y+12,w-22,h*0.16,4); ctx.fill();
+  ctx.fillStyle='#9fd8ef'; roundRect(x+11,y+h-12-h*0.14,w-22,h*0.14,4); ctx.fill();
+  ctx.fillStyle='#1d222b';
+  [[x+4,y+8],[x+4,y+h-16],[x+w-12,y+8],[x+w-12,y+h-16]].forEach(p=>{ roundRect(p[0],p[1],8,8,2); ctx.fill(); });
+  ctx.fillStyle='#ffe28a';
+  roundRect(x+10,y+6,6,4,2); ctx.fill(); roundRect(x+w-16,y+6,6,4,2); ctx.fill();
+  ctx.fillStyle='#ff8a7a';
+  roundRect(x+10,y+h-10,6,4,2); ctx.fill(); roundRect(x+w-16,y+h-10,6,4,2); ctx.fill();
+}
+function drawGift(t){
+  if(!giftCell) return;
+  const px=(giftCell[0]+0.5)*CELL, py=(giftCell[1]+0.5)*CELL, s=CELL*0.62;
+  const bob=Math.sin(t/400)*1.5;
+  ctx.save(); ctx.translate(px,py+bob);
+  ctx.fillStyle='#2e6f43'; roundRect(-s/2,-s*0.35,s,s*0.62,3); ctx.fill();
+  ctx.fillStyle='#3a8f55'; roundRect(-s/2,-s*0.62,s,s*0.28,3); ctx.fill();
+  ctx.fillStyle='#f0b429'; ctx.fillRect(-s*0.09,-s*0.62,s*0.18,s*0.9);
+  ctx.fillRect(-s*0.5,-s*0.4,s,s*0.12);
+  ctx.fillStyle='#f0b429';
+  ctx.beginPath(); ctx.arc(-s*0.12,-s*0.68,s*0.1,0,7); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*0.12,-s*0.68,s*0.1,0,7); ctx.fill();
+  ctx.restore();
+}
+function drawSanta(px,py,flip){
+  ctx.save(); ctx.translate(px,py);
+  if(flip) ctx.scale(-1,1);
+  ctx.fillStyle='#c22c2c'; roundRect(-CELL*0.16,-CELL*0.42,CELL*0.32,CELL*0.5,6); ctx.fill();
+  ctx.fillStyle='#e8b08a'; ctx.beginPath(); ctx.arc(0,-CELL*0.5,CELL*0.14,0,7); ctx.fill();
+  ctx.fillStyle='#f5f5f5';
+  ctx.beginPath(); ctx.arc(0,-CELL*0.4,CELL*0.11,0,7); ctx.fill();
+  ctx.fillStyle='#c22c2c'; ctx.beginPath(); ctx.arc(0,-CELL*0.62,CELL*0.15,Math.PI,0); ctx.fill();
+  ctx.fillRect(-CELL*0.17,-CELL*0.62,CELL*0.34,CELL*0.05);
+  ctx.fillStyle='#f5f5f5'; ctx.beginPath(); ctx.arc(CELL*0.17,-CELL*0.63,CELL*0.05,0,7); ctx.fill();
+  ctx.fillStyle='#6b4a2f'; roundRect(-CELL*0.2,CELL*0.02,CELL*0.4,CELL*0.3,4); ctx.fill();
+  ctx.strokeStyle='#3a2a1a'; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(-CELL*0.2,CELL*0.1); ctx.quadraticCurveTo(-CELL*0.42,CELL*0.1,-CELL*0.4,-CELL*0.12); ctx.stroke();
+  ctx.restore();
+}
+function drawThiefFig(px,py,step){
+  const leg=step? CELL*0.07:0;
+  ctx.save(); ctx.translate(px,py);
+  ctx.strokeStyle='#11151c'; ctx.lineWidth=3.4; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(0,-CELL*0.05); ctx.lineTo(-CELL*0.09,CELL*0.16+leg); ctx.moveTo(0,-CELL*0.05); ctx.lineTo(CELL*0.09,CELL*0.16-leg); ctx.stroke();
+  ctx.strokeStyle='#1d2430'; ctx.lineWidth=4.6;
+  ctx.beginPath(); ctx.moveTo(0,-CELL*0.26); ctx.lineTo(0,-CELL*0.04); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,-CELL*0.22); ctx.lineTo(-CELL*0.12,-CELL*0.1); ctx.moveTo(0,-CELL*0.22); ctx.lineTo(CELL*0.12,-CELL*0.1); ctx.stroke();
+  ctx.fillStyle='#11151c'; ctx.beginPath(); ctx.arc(0,-CELL*0.34,CELL*0.13,0,7); ctx.fill();
+  ctx.fillStyle='#f5f5f5'; ctx.fillRect(-CELL*0.12,-CELL*0.37,CELL*0.24,CELL*0.07);
+  ctx.fillStyle='#11151c';
+  ctx.fillRect(-CELL*0.07,-CELL*0.355,CELL*0.045,CELL*0.04);
+  ctx.fillRect(CELL*0.02,-CELL*0.355,CELL*0.045,CELL*0.04);
+  ctx.restore();
+}
+function drawMachines(t){
+  const g=grid();
+  for(let y=0;y<H();y++) for(let x=0;x<W();x++){
+    if(g[y][x]!=='M') continue;
+    const cyc=((t/2000)+((x*7+y*3)%5)/5)%1;
+    const px=x*CELL, py=y*CELL;
+    ctx.fillStyle='#4a4a52'; ctx.fillRect(...cellRect(x,y,1));
+    ctx.strokeStyle='#20242c'; ctx.lineWidth=2; ctx.strokeRect(px+2,py+2,CELL-4,CELL-4);
+    ctx.fillStyle='#d9a13b';
+    for(let s=0;s<3;s++) ctx.fillRect(px+4,py+6+s*10,CELL-8,4);
+    if(cyc<0.9){
+      const f=cyc/0.9;
+      const bx=px+CELL*0.15+CELL*0.55*f, by=py+CELL*0.62;
+      ctx.globalAlpha=f<0.75?1:1-(f-0.75)/0.25;
+      ctx.fillStyle='#c8873a'; roundRect(bx-7,by-6,14,12,2); ctx.fill();
+      ctx.strokeStyle='#8a5a22'; ctx.lineWidth=1.5; roundRect(bx-7,by-6,14,12,2); ctx.stroke();
+      ctx.globalAlpha=1;
+    }
+  }
+}
+function draw(t){
+  const g=grid(), w=W(), h=H();
+  ctx.clearRect(0,0,w*CELL,h*CELL);
+  ctx.fillStyle='#1a1f29'; ctx.fillRect(0,0,w*CELL,h*CELL);
+  const pulse=0.5+0.5*Math.sin(t/300);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const ch=g[y][x];
+    if(ch==='#'){
+      ctx.fillStyle='#3d4557'; ctx.fillRect(x*CELL,y*CELL,CELL,CELL);
+      ctx.fillStyle='#59647c'; ctx.fillRect(x*CELL,y*CELL,CELL,4);
+    } else if(ch==='C'){ /* car drawn separately */ }
+    else if(ch==='M'){ /* machines drawn separately */ }
+    else if(ch==='S'){
+      ctx.fillStyle='#5d5d66'; ctx.fillRect(...cellRect(x,y,2));
+      ctx.fillStyle='#8f8f9c'; ctx.fillRect(x*CELL+8,y*CELL+8,CELL-16,CELL-16);
+      ctx.strokeStyle='#b9b9c4'; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.arc(x*CELL+CELL/2,y*CELL+CELL/2,4.5,0,7); ctx.stroke();
+    } else if(ch==='R'){
+      ctx.fillStyle='#6d5330'; ctx.fillRect(...cellRect(x,y,1));
+      ctx.fillStyle='#8a6a3f'; ctx.fillRect(x*CELL+3,y*CELL+4,CELL-6,CELL-12);
+      ctx.strokeStyle='#a5834f'; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.moveTo(x*CELL+3,y*CELL+CELL/2); ctx.lineTo(x*CELL+CELL-3,y*CELL+CELL/2); ctx.stroke();
+    } else if(ch==='T'){
+      ctx.fillStyle='#7a5b34'; ctx.fillRect(...cellRect(x,y,3));
+      ctx.fillStyle='#94713f'; ctx.fillRect(x*CELL+5,y*CELL+5,CELL-10,CELL-10);
+      ctx.strokeStyle='#b08a4e'; ctx.lineWidth=1; ctx.strokeRect(x*CELL+7,y*CELL+7,CELL-14,CELL-14);
+    } else if(ch==='W'){
+      ctx.fillStyle='#3d4557'; ctx.fillRect(x*CELL,y*CELL,CELL,CELL);
+      ctx.fillStyle='#7fd4ff'; ctx.globalAlpha=.85; ctx.fillRect(x*CELL+4,y*CELL+5,CELL-8,CELL-10); ctx.globalAlpha=1;
+      ctx.strokeStyle='#a9dcf5'; ctx.lineWidth=1; ctx.strokeRect(x*CELL+5,y*CELL+6,CELL-10,CELL-12);
+      ctx.strokeStyle='#5b768a'; ctx.beginPath(); ctx.moveTo(x*CELL+CELL/2,y*CELL+6); ctx.lineTo(x*CELL+CELL/2,y*CELL+CELL-6); ctx.stroke();
+    } else if(ch==='D'){
+      ctx.fillStyle='#4a3a28'; ctx.fillRect(...cellRect(x,y,1));
+      ctx.fillStyle='#6b5433'; ctx.fillRect(x*CELL+4,y*CELL+4,CELL-8,CELL-8);
+      ctx.fillStyle='#d4b45e'; ctx.beginPath(); ctx.arc(x*CELL+CELL-9,y*CELL+CELL/2,2.4,0,7); ctx.fill();
+    } else if(ch==='G'){
+      ctx.fillStyle='#4a3a28'; ctx.fillRect(x*CELL,y*CELL,CELL,CELL);
+      ctx.save(); ctx.beginPath(); ctx.rect(x*CELL+2,y*CELL+2,CELL-4,CELL-4); ctx.clip();
+      for(let s=-CELL;s<CELL*2;s+=8){ ctx.strokeStyle='#f0b429'; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(x*CELL+s,y*CELL+CELL+3); ctx.lineTo(x*CELL+s+CELL,y*CELL-3); ctx.stroke(); }
+      ctx.restore();
+    } else {
+      ctx.fillStyle='#232a36'; ctx.fillRect(...cellRect(x,y,1));
+      ctx.strokeStyle='#2a3140'; ctx.lineWidth=1; ctx.strokeRect(x*CELL+1.5,y*CELL+1.5,CELL-3,CELL-3);
+    }
+    /* grid lines */
+    ctx.strokeStyle='rgba(120,135,160,.14)'; ctx.lineWidth=1;
+    ctx.strokeRect(x*CELL+0.5,y*CELL+0.5,CELL-1,CELL-1);
+  }
+  /* coverage overlays */
+  for(const [tx,ty] of targets()){
+    const key=tx+','+ty, ch=g[ty][tx];
+    if(covered.has(key)){
+      ctx.fillStyle='rgba(61,220,132,0.20)'; ctx.fillRect(...cellRect(tx,ty,1));
+    } else {
+      ctx.fillStyle='rgba(255,90,90,'+(0.15+0.13*pulse)+')'; ctx.fillRect(...cellRect(tx,ty,1));
+    }
+  }
+  /* cones */
+  for(const c of placed) drawCone(c);
+  drawCar(); drawMachines(t);
+  /* entries */
+  for(const [ex,ey] of entries()){
+    ctx.strokeStyle='rgba(240,180,41,.7)'; ctx.lineWidth=2;
+    const p=3+3*Math.sin(t/400);
+    ctx.strokeRect(ex*CELL+p,ey*CELL+p,CELL-2*p,CELL-2*p);
+  }
+  drawGift(t);
+  for(const c of placed) drawCam(c);
+  if(phase==='intro') drawSantaIntro(t);
+  if(thief.active) drawThief(t);
+  if(thief.active && thief.caughtCell){
+    const [cx,cy]=thief.caughtCell;
+    ctx.fillStyle='rgba(255,90,90,'+(0.22+0.2*pulse)+')';
+    ctx.beginPath(); ctx.arc((cx+0.5)*CELL,(cy+0.5)*CELL,CELL*1.1,0,7); ctx.fill();
+  }
+}
+function drawCone(c){
+  const typ=TYPES[c.t];
+  const px=(c.x+0.5)*CELL, py=(c.y+0.5)*CELL;
+  const ang0=-Math.PI/2+c.d*Math.PI/4;
+  const half=typ.ang*Math.PI/360, R=typ.range*CELL;
+  ctx.beginPath(); ctx.moveTo(px,py);
+  ctx.arc(px,py,R,ang0-half,ang0+half); ctx.closePath();
+  ctx.fillStyle=typ.color; ctx.globalAlpha=thief.active?0.13:0.20; ctx.fill();
+  ctx.globalAlpha=0.55; ctx.strokeStyle=typ.color; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.globalAlpha=1;
+}
+function drawCam(c){
+  const col=TYPES[c.t].color;
+  const px=(c.x+0.5)*CELL, py=(c.y+0.5)*CELL;
+  const ang0=-Math.PI/2+c.d*Math.PI/4;
+  ctx.save(); ctx.translate(px,py);
+  if(TYPES[c.t].dome){
+    ctx.fillStyle=col; ctx.globalAlpha=.92;
+    ctx.beginPath(); ctx.arc(0,0,CELL*0.30,0,7); ctx.fill();
+    ctx.globalAlpha=1;
+    ctx.fillStyle='#12161d'; ctx.beginPath(); ctx.arc(0,0,CELL*0.19,0,7); ctx.fill();
+    ctx.fillStyle=col;
+    ctx.save(); ctx.rotate(ang0+Math.PI/2);
+    ctx.beginPath(); ctx.arc(0,0,CELL*0.11,Math.PI*0.75,Math.PI*0.25,true); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  } else {
+    ctx.save(); ctx.rotate(ang0+Math.PI/2);
+    ctx.strokeStyle='#8b93a5'; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.moveTo(-CELL*0.14,-CELL*0.2); ctx.lineTo(-CELL*0.14,CELL*0.22); ctx.stroke();
+    ctx.fillStyle=col; ctx.globalAlpha=.95;
+    roundRect(-CELL*0.16,-CELL*0.28,CELL*0.32,CELL*0.24,4); ctx.fill();
+    ctx.globalAlpha=1;
+    ctx.fillStyle='#12161d'; roundRect(CELL*0.13,-CELL*0.25,CELL*0.12,CELL*0.18,2); ctx.fill();
+    ctx.fillStyle='#aee3ff'; ctx.beginPath(); ctx.arc(CELL*0.22,-CELL*0.16,CELL*0.045,0,7); ctx.fill();
+    ctx.strokeStyle='#8b93a5'; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.moveTo(CELL*0.14,-CELL*0.04); ctx.lineTo(CELL*0.14,CELL*0.22); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function drawSantaIntro(t){
+  if(!santa.path||santa.path.length<2) return;
+  const seg=1.2;
+  const total=(santa.path.length-1)*seg*2;
+  const i=Math.min(santa.i,total-1);
+  const half=(santa.path.length-1)*seg;
+  const forward=i<half;
+  const u=forward? i: total-1-i;
+  const ci=Math.min(Math.floor(u/seg), santa.path.length-1);
+  const f=Math.min(1,(u%seg)/seg);
+  const [x0,y0]=santa.path[Math.min(ci,santa.path.length-1)];
+  const nxt=santa.path[Math.min(ci+1,santa.path.length-1)];
+  const px=((x0+(nxt[0]-x0)*f)+0.5)*CELL, py=((y0+(nxt[1]-y0)*f)+0.5)*CELL;
+  drawSanta(px,py+2, nxt[0]<x0);
+}
+function drawThief(t){
+  if(!thief.path||!thief.path.length) return;
+  const seg=1.5;
+  const i=Math.max(0,Math.min(Math.floor(thief.i/seg), thief.path.length-1));
+  const f=Math.min(1,(thief.i%seg)/seg);
+  const [x0,y0]=thief.path[Math.min(i,thief.path.length-1)];
+  const nxt=thief.path[Math.min(i+1,thief.path.length-1)];
+  const px=((x0+(nxt[0]-x0)*f)+0.5)*CELL, py=((y0+(nxt[1]-y0)*f)+0.5)*CELL;
+  drawThiefFig(px,py+2,Math.floor(thief.i/6)%2===0);
+}
+function loop(t){ draw(t); requestAnimationFrame(loop); }
+
+/* ---------- intro (santa 2 s) ---------- */
+function startIntro(){
+  phase='intro';
+  const path=walkPath();
+  if(!path||path.length<2){
+    santa={t:0,path:null,i:0};
+    setTimeout(endIntro,400);
+    return;
+  }
+  santa={t:0,path,i:0};
+  const seg=1.2, total=(path.length-1)*seg*2;
+  santa.start=performance.now();
+  santa.timer=setInterval(()=>{
+    const el=performance.now()-santa.start;
+    santa.i=total*(el/2000);
+    if(el>=2000){ clearInterval(santa.timer); santa.timer=null; endIntro(); }
+  },40);
+}
+function endIntro(){
+  santa.i=0; phase='play';
+  msg(T('m_play'),'')
+}
+
+/* ---------- input ---------- */
+function canvasCell(e){
+  const r=cv.getBoundingClientRect();
+  const x=Math.floor((e.clientX-r.left)/(r.width/W()));
+  const y=Math.floor((e.clientY-r.top)/(r.height/H()));
+  if(x<0||y<0||x>=W()||y>=H()) return null;
+  return [x,y];
+}
+function dirToGift(x,y){
+  if(!giftCell) return 4;
+  const dx=giftCell[0]-x, dy=giftCell[1]-y;
+  if(dx===0&&dy===0) return 4;
+  const ang=Math.atan2(-dy,dx);
+  return ((Math.round((ang+Math.PI/2)/(Math.PI/4))%8)+8)%8;
+}
+cv.addEventListener('contextmenu',e=>{
+  e.preventDefault();
+  if(busy()) return;
+  const cell=canvasCell(e); if(!cell) return;
+  const i=placed.findIndex(c=>c.x===cell[0]&&c.y===cell[1]);
+  if(i>=0){ placed.splice(i,1); buildTypes(); recompute(); msg(T('m_removed'),''); }
+});
+cv.addEventListener('click',e=>{
+  if(busy()) return;
+  const cell=canvasCell(e); if(!cell) return;
+  const [x,y]=cell, g=grid(), ch=g[y][x];
+  if(tool==='remove'){
+    const i=placed.findIndex(c=>c.x===x&&c.y===y);
+    if(i>=0){ placed.splice(i,1); buildTypes(); recompute(); msg(T('m_removed'),''); }
+    return;
+  }
+  const idx=placed.findIndex(c=>c.x===x&&c.y===y);
+  if(idx>=0){ placed[idx].d=(placed[idx].d+1)%8; recompute(); msg(T('m_rotated')+DIRNAME[placed[idx].d],''); return; }
+  if(ch!=='.' ){ msg(T('m_blocked')+cellName(ch),'warn'); return; }
+  if(remaining(selType)<=0){ msg(fmt(T('m_noType'),{n:TYPES[selType].name}),'warn'); return; }
+  placed.push({x,y,d:dirToGift(x,y),t:selType});
+  buildTypes(); recompute(); checkWin();
+  msg('','')
+});
+function cellName(ch){ return {W:T('cnW'),D:T('cnD'),G:T('cnG'),T:T('cnT'),M:T('cnM'),R:T('cnR'),S:T('cnS'),C:T('cnC'),'#':T('cnWall')}[ch]||'?'; }
+function busy(){ return phase!=='play'||hintActive||thief.active; }
+$('bRemove').addEventListener('click',()=>{
+  tool=(tool==='remove'?'place':'remove');
+  $('bRemove').textContent=tool==='remove'?T('removeMode'):T('remove');
+  buildTypes();
+});
+
+/* ---------- solution (5 s) ---------- */
+function showSolution(){
+  if(busy()) return;
+  const hint=level().solution;
+  if(!hint||!hint.length){ msg(T('m_nohint'),'warn'); return; }
+  hintBackup=placed.slice();
+  placed=hint.map(c=>({x:c.c,y:c.r,d:c.d,t:c.t}));
+  hintActive=true; recompute(); buildTypes();
+  hintLeft=5;
+  $('bHint').disabled=true; $('bNight').disabled=true; $('bClear').disabled=true; $('bRemove').disabled=true;
+  msg(fmt(T('m_hintLeft'),{s:hintLeft}),'ok');
+  hintTimer=setInterval(()=>{
+    hintLeft--;
+    if(hintLeft>0){ msg(fmt(T('m_hintLeft'),{s:hintLeft}),'ok'); }
+    else { clearInterval(hintTimer); hintTimer=null; endSolution(); }
+  },1000);
+}
+function endSolution(){
+  placed=hintBackup||[]; hintBackup=null; hintActive=false;
+  $('bHint').disabled=false; $('bNight').disabled=false; $('bClear').disabled=false; $('bRemove').disabled=false;
+  recompute(); buildTypes();
+  msg(T('m_hintHidden'),'')
+}
+$('bHint').addEventListener('click',()=>{ if(busy()) return; showRewarded(ok=>{ if(ok) showSolution(); else msg(T('m_adNotWatched'),'warn'); }); });
+
+/* ---------- test safety ---------- */
+function startNight(){
+  if(busy()) return;
+  const path=walkPath();
+  if(!path){ msg(T('m_noentry'),'warn'); return; }
+  let targetPath, verdict;
+  const uncovered=path.filter(p=>!covered.has(p[0]+','+p[1]));
+  if(uncovered.length===0){
+    targetPath=path; verdict='caught';
+  } else {
+    /* thief walks along path until first covered cell on it; if whole path uncovered -> steals */
+    let stop=path.length;
+    for(let i=0;i<path.length;i++){ if(covered.has(path[i][0]+','+path[i][1])){ stop=i; break; } }
+    targetPath=path.slice(0,stop+1); verdict='caught';
+    /* check a fully-uncovered alternative: BFS on uncovered-only */
+    const stealth=stealthPath();
+    if(stealth){ targetPath=stealth; verdict='steal'; }
+  }
+  thief={active:true, path:targetPath, i:0, timer:null, verdict, caughtCell:null};
+  $('bNight').disabled=true; $('bHint').disabled=true; $('bClear').disabled=true; $('bRemove').disabled=true;
+  msg(T('m_test'),'warn');
+  thief.timer=setInterval(()=>{
+    thief.i+=1;
+    const idx=Math.min(Math.floor(thief.i/1.5), thief.path.length-1);
+    const cell=thief.path[idx], key=cell[0]+','+cell[1];
+    if(covered.has(key)){
+      clearInterval(thief.timer); thief.timer=null;
+      thief.caughtCell=cell;
+      msg(T('m_caught'),'ok');
+      setTimeout(()=>{
+        thief.active=false; thief.caughtCell=null;
+        $('bNight').disabled=false; $('bHint').disabled=false; $('bClear').disabled=false; $('bRemove').disabled=false;
+        if(normOk()) checkWin(); else msg(T('m_caughtNorm'),'warn');
+      },1800);
+    } else if(thief.verdict==='steal' && idx>=thief.path.length-1){
+      clearInterval(thief.timer); thief.timer=null;
+      lostShown=true;
+      $('loseov').classList.remove('hidden');
+    } else if(idx>=thief.path.length-1){
+      clearInterval(thief.timer); thief.timer=null;
+      thief.caughtCell=cell;
+      msg(T('m_reached'),'bad');
+      setTimeout(()=>{
+        thief.active=false; thief.caughtCell=null;
+        lostShown=true;
+        $('loseov').classList.remove('hidden');
+      },1500);
+    }
+  },300);
+}
+function stealthPath(){
+  const g=grid(), ents=entries();
+  const dist=new Map(), par=new Map(), q=[];
+  for(const e of ents){
+    if(covered.has(e[0]+','+e[1])) continue;
+    dist.set(e.join(','),0); q.push(e);
+  }
+  const gk=giftCell[0]+','+giftCell[1];
+  let found=null;
+  while(q.length&&!found){
+    const [x,y]=q.shift(), d=dist.get(x+','+y);
+    if(x===giftCell[0]&&y===giftCell[1]){ found=d; break; }
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=x+dx, ny=y+dy;
+      if(nx<0||ny<0||nx>=W()||ny>=H()) continue;
+      const k=nx+','+ny;
+      if(dist.has(k)||!WALK.has(g[ny][nx])||covered.has(k)) continue;
+      dist.set(k,d+1); par.set(k,x+','+y); q.push([nx,ny]);
+    }
+  }
+  if(!dist.has(gk)) return null;
+  const p=[]; let cur=gk;
+  while(cur){ p.unshift(cur.split(',').map(Number)); cur=par.get(cur); }
+  return p;
+}
+$('bNight').addEventListener('click',startNight);
+$('bClear').addEventListener('click',()=>{ if(busy())return; placed=[]; buildTypes(); recompute(); msg('',''); });
+
+/* ---------- win / levels ---------- */
+function checkWin(){
+  if(wonShown||hintActive||thief.active) return;
+  if(normOk() && thiefBlocked()){
+    wonShown=true;
+    const used=placed.length, total=Object.values(level().inv).reduce((a,b)=>a+b,0);
+    $('wText').textContent=fmt(T('winText'),{name:T(level().nameKey),cov:coveragePct(),norm:level().norm,used:used,total:total});
+    $('wGo').textContent = li<LEVELS.length-1 ? T('next') : T('replay');
+    saveProgress();
+    $('winov').classList.remove('hidden');
+  }
+}
+$('wGo').addEventListener('click',()=>{
+  $('winov').classList.add('hidden');
+  showInterstitial(()=>switchLevel(li<LEVELS.length-1? li+1 : 0));
+});
+$('lGo').addEventListener('click',()=>{
+  $('loseov').classList.add('hidden'); lostShown=false;
+  showInterstitial(()=>switchLevel(li));
+});
+function switchLevel(i){
+  li=i; placed=[]; tool='place'; selType='std';
+  coneCache=new Map(); wonShown=false; lostShown=false;
+  if(hintTimer){ clearInterval(hintTimer); hintTimer=null; }
+  if(santa.timer){ clearInterval(santa.timer); santa.timer=null; }
+  if(thief.timer){ clearInterval(thief.timer); thief.timer=null; }
+  thief={active:false,path:null,i:0,timer:null,verdict:null,caughtCell:null};
+  const L=level();
+  giftCell=[L.gift[1], L.gift[0]];
+  facing=dirToGift(L.gift[1],L.gift[0]);
+  $('bHint').disabled=false; $('bNight').disabled=false; $('bClear').disabled=false; $('bRemove').disabled=false;
+  $('bRemove').textContent=T('remove');
+  buildTabs(); buildTypes(); buildCompass(); fitCanvas(); recompute(); msg('','');
+  showIntro();
+}
+function showIntro(){
+  const lv=level();
+  $('inName').textContent=T('lvl')+' '+(li+1)+'. '+T(lv.nameKey);
+  $('inNote').textContent=lv.note;
+  $('inInv').innerHTML=TYPEORDER.filter(t=>lv.inv[t]>0).map(t=>'<span class="chip" style="border-color:'+TYPES[t].color+'">'+TYPES[t].name+' ×'+lv.inv[t]+'</span>').join('');
+  $('intro').classList.remove('hidden');
+}
+$('inGo').addEventListener('click',()=>{
+  $('intro').classList.add('hidden');
+  startIntro();
+});
+
+/* ---------- notes ---------- */
+LEVELS.forEach((L,i)=>L.note=T('n'+i));
+
+/* ---------- test hooks ---------- */
+window.__test={
+  closeIntro:()=>{ if(santa.timer){clearInterval(santa.timer); santa.timer=null;} endIntro(); return phase; },
+  applySolution:()=>{ placed=level().solution.map(c=>({x:c.c,y:c.r,d:c.d,t:c.t})); recompute(); return coveragePct(); },
+  coverage:()=>coveragePct()+'% ('+covered.size+'/'+targets().length+')',
+  thiefBlocked:()=>thiefBlocked(),
+  runTest:()=>{ startNight(); return thief.verdict; },
+  winShown:()=>!$('winov').classList.contains('hidden'),
+  loseShown:()=>!$('loseov').classList.contains('hidden'),
+  levelName:()=>level().name,
+  santaPhase:()=>phase,
+  place:(x,y,d,t)=>{ if(ch(x,y)!=='.' ) return 'blocked'; placed.push({x,y,d,t}); buildTypes(); recompute(); checkWin(); return 'ok'; },
+  clearAll:()=>{ placed=[]; buildTypes(); recompute(); },
+  remainingAll:()=>TYPEORDER.map(t=>TYPES[t].name+':'+remaining(t)).join(', '),
+  rotate:(x,y)=>{ const i=placed.findIndex(c=>c.x===x&&c.y===y); if(i>=0){ placed[i].d=(placed[i].d+1)%8; recompute(); return placed[i].d; } return null; },
+  removeAt:(x,y)=>{ const i=placed.findIndex(c=>c.x===x&&c.y===y); if(i>=0){ placed.splice(i,1); buildTypes(); recompute(); return true; } return false; },
+};
+function ch(x,y){ return grid()[y][x]; }
+
+/* ---------- boot ---------- */
+function boot(){
+  sdkBooted=true;
+  bootTexts();
+  buildTabs(); buildTypes(); buildCompass(); legend(); fitCanvas(); switchLevel(0);
+  requestAnimationFrame(loop);
+  if(ysdk){
+    try{ if(ysdk.features && ysdk.features.LoadingAPI) ysdk.features.LoadingAPI.ready(); }catch(e){}
+    try{ if(ysdk.adv && ysdk.adv.showBannerAdv) ysdk.adv.showBannerAdv(); }catch(e){}
+    loadProgress();
+  }
+}
+initYSDK().then(boot);
+</script>
+</body>
+</html>
